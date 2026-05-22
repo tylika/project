@@ -1,0 +1,72 @@
+# Локальний стенд: web (Django+Gunicorn), db (Postgres), redis, celery worker, nginx.
+# Усі сервіси в одній мережі за замовчуванням — звертаються один до одного за іменем сервісу.
+
+services:
+
+  db:
+    # Фіксована мажорна версія Postgres — щоб не зловити сюрприз при оновленні базового образу
+    image: postgres:16
+    environment:
+      # Credentials мають збігатися з DATABASE_URL у .env
+      POSTGRES_DB: tickethub
+      POSTGRES_USER: tickethub
+      POSTGRES_PASSWORD: tickethub
+    volumes:
+      # Іменований volume — щоб дані БД переживали перебудову контейнера
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # web чекатиме на цей healthcheck перед стартом
+      test: ["CMD-SHELL", "pg_isready -U tickethub -d tickethub"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    # Redis тримає чергу Celery у пам'яті — на проді бажано налаштувати persistence
+
+  web:
+    build: .
+    # ENTRYPOINT у Dockerfile сам застосовує міграції та збирає статику;
+    # тут лише команда, яку він exec'не наприкінці.
+    command: ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3"]
+    volumes:
+      # media — щоб QR-коди та постери були спільними між web і nginx
+      - media_volume:/app/media
+      - static_volume:/app/staticfiles
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    # Назовні 8000 не публікуємо — доступ лише через nginx
+
+  celery:
+    build: .
+    # Той самий образ, що й web, але запускаємо worker замість gunicorn
+    command: celery -A config worker --loglevel=info
+    env_file:
+      - .env
+    depends_on:
+      - db
+      - redis
+
+  nginx:
+    build: ./nginx
+    ports:
+      # Єдина точка входу зовні
+      - "80:80"
+    volumes:
+      # Nginx читає ті ж томи, у які web складає статику та медіа
+      - media_volume:/app/media:ro
+      - static_volume:/app/staticfiles:ro
+    depends_on:
+      - web
+
+# Іменовані volumes — щоб дані не зникали при docker compose down
+volumes:
+  postgres_data:
+  media_volume:
+  static_volume:

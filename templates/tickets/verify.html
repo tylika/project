@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Перевірка квитка{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-7">
+        {% if is_valid %}
+            <div class="alert alert-success">
+                <h1 class="h4 mb-0">✓ Квиток валідний</h1>
+            </div>
+        {% else %}
+            <div class="alert alert-danger">
+                <h1 class="h4 mb-0">✗ Квиток не активний</h1>
+                <p class="mb-0 small">Замовлення у статусі: {{ ticket.order.get_status_display }}</p>
+            </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-body">
+                
+                <h2 class="h5">{{ ticket.seat.event.title }}</h2>
+                <p class="text-muted small mb-3">
+                    {{ ticket.seat.event.start_datetime|date:"d.m.Y H:i" }} ·
+                    {{ ticket.seat.event.venue.name }}
+                </p>
+
+                <p class="mb-0">{{ ticket.seat.label }}</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

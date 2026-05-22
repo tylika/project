@@ -1,0 +1,38 @@
+# Реальний .env із секретами — НІКОЛИ не комітимо
+.env
+
+# Python-кеш та байткод
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Віртуальні оточення (на проді не використовуємо, але локально може лежати)
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Django-специфічне
+*.log
+db.sqlite3
+db.sqlite3-journal
+
+# Завантажені користувачами файли та згенеровані QR-коди
+media/
+
+# Зібрана статика (формується при collectstatic, в репо не потрібна)
+staticfiles/
+
+# Тестові артефакти
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS-сміття
+.DS_Store
+Thumbs.db

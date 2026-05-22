@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+
+{% block title %}Вибір місця — {{ event.title }}{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-1">{{ event.title }}</h1>
+<p class="text-muted">
+    {{ event.start_datetime|date:"d.m.Y H:i" }} · {{ event.venue.name }}
+</p>
+
+<div class="row g-4 mt-2">
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-body">
+                <h2 class="h5 mb-3">Схема залу</h2>
+                <div class="bg-dark text-light text-center py-2 mb-4 rounded">СЦЕНА</div>
+
+                <div class="seat-map">
+                    {% for row, seats in rows.items %}
+                        <div class="seat-row">
+                            <span class="seat-row-label">{{ row }}</span>
+                            <div class="seat-row-seats">
+                                {% for seat in seats %}
+                                    <form method="post" class="d-inline">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="seat_id" value="{{ seat.pk }}">
+                                        {% if seat.id in cart_seat_ids %}
+                                            <button type="submit" name="action" value="remove"
+                                                    class="seat seat--selected" title="{{ seat.label }} — {{ seat.price }} грн">
+                                                {{ seat.number }}
+                                            </button>
+                                        {% elif seat.is_reserved %}
+                                            <button type="button" class="seat seat--taken" disabled
+                                                    title="{{ seat.label }} — продано">
+                                                {{ seat.number }}
+                                            </button>
+                                        {% else %}
+                                            <button type="submit" name="action" value="add"
+                                                    class="seat seat--free" title="{{ seat.label }} — {{ seat.price }} грн">
+                                                {{ seat.number }}
+                                            </button>
+                                        {% endif %}
+                                    </form>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+
+                <div class="legend mt-4 d-flex gap-3 small">
+                    <div><span class="seat-legend seat--free"></span> вільне</div>
+                    <div><span class="seat-legend seat--selected"></span> обране</div>
+                    <div><span class="seat-legend seat--taken"></span> продано</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card sticky-top" style="top: 1rem;">
+            <div class="card-body">
+                <h2 class="h5">Ваші місця</h2>
+
+                {% if cart|length == 0 %}
+                    <p class="text-muted small mb-0">Поки нічого не обрано.</p>
+                {% else %}
+                    <ul class="list-unstyled mb-3">
+                        {% for seat in cart %}
+                            <li class="d-flex justify-content-between border-bottom py-2">
+                                <span>{{ seat.label }}</span>
+                                <span class="text-muted">{{ seat.price }} грн</span>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                    <p class="fw-bold mb-3">До сплати: {{ cart.total }} грн</p>
+
+                    {% if user.is_authenticated %}
+                        <form method="post" action="{% url 'orders:checkout' %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-success w-100">Оформити замовлення</button>
+                        </form>
+                    {% else %}
+                        <a href="{% url 'accounts:login' %}?next={{ request.path }}"
+                           class="btn btn-outline-primary w-100">
+                            Увійти для оформлення
+                        </a>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .seat-map { display: flex; flex-direction: column; gap: 0.5rem; }
+    .seat-row { display: flex; align-items: center; gap: 0.75rem; }
+    .seat-row-label { width: 1.5rem; font-weight: bold; color: #666; }
+    .seat-row-seats { display: grid; grid-template-columns: repeat(10, 1fr); gap: 0.35rem; flex: 1; }
+
+    .seat {
+        aspect-ratio: 1;
+        border: none;
+        border-radius: 0.35rem;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: transform 0.05s;
+    }
+    .seat:hover:not(:disabled) { transform: scale(1.08); }
+
+    .seat--free     { background: #d1e7dd; color: #0f5132; }
+    .seat--selected { background: #0d6efd; color: white; }
+    .seat--taken    { background: #dee2e6; color: #6c757d; cursor: not-allowed; }
+
+    .seat-legend {
+        display: inline-block; width: 1rem; height: 1rem;
+        border-radius: 0.2rem; vertical-align: middle; margin-right: 0.25rem;
+    }
+</style>
+
+<script>
+    document.title = '{{ cart|length }} обрано — {{ event.title|escapejs }}';
+</script>
+{% endblock %}

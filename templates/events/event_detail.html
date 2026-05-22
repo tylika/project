@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}{{ event.title }} — TicketHub{% endblock %}
+
+{% block content %}
+<a href="{% url 'events:list' %}" class="text-muted small mb-3 d-inline-block">← До афіші</a>
+
+<div class="row g-4">
+    <div class="col-md-5">
+        {% if event.poster %}
+            <img src="{{ event.poster.url }}" alt="{{ event.title }}" class="img-fluid rounded shadow-sm">
+        {% else %}
+            <div class="bg-light rounded text-center text-muted d-flex align-items-center justify-content-center"
+                 style="height: 360px;">
+                Постер відсутній
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="col-md-7">
+        <h1 class="h2">{{ event.title }}</h1>
+
+        
+        {% if event.status == 'cancelled' %}
+            <span class="badge bg-danger mb-2">Подію скасовано</span>
+        {% elif event.status == 'finished' %}
+            <span class="badge bg-secondary mb-2">Подія завершена</span>
+        {% endif %}
+
+        <dl class="row mt-3">
+            <dt class="col-sm-4">Категорія</dt>
+            <dd class="col-sm-8">{{ event.category.name }}</dd>
+
+            <dt class="col-sm-4">Локація</dt>
+            <dd class="col-sm-8">
+                {{ event.venue.name }}
+                {% if event.venue.address %}<br><small class="text-muted">{{ event.venue.address }}</small>{% endif %}
+            </dd>
+
+            <dt class="col-sm-4">Початок</dt>
+            <dd class="col-sm-8">{{ event.start_datetime|date:"d.m.Y H:i" }}</dd>
+
+            <dt class="col-sm-4">Базова ціна</dt>
+            <dd class="col-sm-8">{{ event.base_price }} грн</dd>
+        </dl>
+
+        <div class="mt-3">
+            {{ event.description|linebreaks }}
+        </div>
+
+        {% if event.status == 'published' %}
+            <a href="{% url 'tickets:select' event.slug %}" class="btn btn-primary mt-3">
+                Обрати місце
+            </a>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

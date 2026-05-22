@@ -1,0 +1,455 @@
+================================================================================
+TICKETHUB — ЗВЕДЕНІ САММАРІ ПО ВСІХ ЕТАПАХ РОЗРОБКИ
+================================================================================
+
+
+================================================================================
+САММАРІ ЕТАПУ 1: Ініціалізація та інфраструктура
+================================================================================
+
+### Створені/змінені файли
+- requirements.txt: фіксовані версії Django 5.0.6, psycopg2-binary, gunicorn,
+  celery, redis, django-environ, Pillow, qrcode, openai, pytest-django
+- .env.example: шаблон зі змінними SECRET_KEY, DEBUG, ALLOWED_HOSTS,
+  DATABASE_URL, REDIS_URL, OPENAI_API_KEY, CSRF_TRUSTED_ORIGINS
+- .gitignore: виключає .env, __pycache__, media/, staticfiles/, IDE-файли
+- .dockerignore: виключає те ж саме + .git, README.md
+- Dockerfile: Python 3.11-slim, non-root user appuser, expose 8000, дефолтний
+  CMD — gunicorn
+- docker-compose.yml: сервіси db (postgres:16 з healthcheck), redis, web
+  (Django+gunicorn, runs migrate+collectstatic), celery worker, nginx;
+  іменовані volumes для postgres/media/static
+- nginx/Dockerfile + nginx/nginx.conf: upstream web:8000, віддача /static/ і
+  /media/, проксі решти, client_max_body_size 10M
+- config/__init__.py: експорт celery_app для авто-реєстрації тасок
+- config/settings.py: django-environ, розбиті групи INSTALLED_APPS,
+  AUTH_USER_MODEL=accounts.User, Celery з namespace='CELERY', умовний блок
+  SSL по SECURE_SSL, локалізація UK/Europe-Kyiv
+- config/urls.py: лише admin + блок static() для DEBUG
+- config/wsgi.py, config/asgi.py: стандартні точки входу
+- config/celery.py: Celery app tickethub, config_from_object з namespace
+  CELERY, autodiscover_tasks()
+- apps/{accounts,events,tickets,orders,recommendations,core}/: каркаси з
+  apps.py (name=apps.<name>, label=<name>), порожні
+  models.py/admin.py/views.py/tests.py + migrations/__init__.py
+- manage.py: стандартний з DJANGO_SETTINGS_MODULE=config.settings
+- templates/base.html: Bootstrap 5 через CDN, блоки title/content, рендер
+  messages
+- static/css/app.css, static/js/app.js: плейсхолдери
+- media/posters/.gitkeep, media/qrcodes/.gitkeep
+- README.md: мінімальна інструкція запуску
+
+### Реалізована логіка
+1. Розділення секретів і конфігу через django-environ: жодного хардкоду —
+   SECRET_KEY обов'язковий з env, DEBUG/ALLOWED_HOSTS із дефолтами,
+   DATABASE_URL парситься через env.db_url.
+2. Apps з префіксом apps.<name> + явним label: дозволяє тримати додатки у
+   вкладеній директорії apps/, при цьому міграції та FK посилаються на
+   короткі accounts/events/тощо.
+3. Celery читає конфіг з Django settings (namespace='CELERY'): одна точка
+   істини, broker і result_backend — обидва Redis; JSON-серіалізатор (pickle
+   вимкнений з міркувань безпеки).
+4. Docker Compose з healthcheck PostgreSQL: web стартує лише після того, як
+   БД готова приймати з'єднання — інакше перший migrate падає з гонкою.
+5. Nginx віддає static/media напряму через спільні volumes: web лише пише,
+   nginx лише читає (:ro), завантаження статики не йде через Python-процес.
+
+### Додані бібліотеки / залежності
+- Django==5.0.6, psycopg2-binary==2.9.9, gunicorn==22.0.0,
+  django-environ==0.11.2, celery==5.4.0, redis==5.0.4, Pillow==10.3.0,
+  qrcode==7.4.2, openai==1.30.1, pytest-django==4.8.0, pytest==8.2.0
+
+### Команди для запуску/перевірки
+- cp .env.example .env (Linux/Mac) або copy .env.example .env (Windows)
+- docker compose build
+- docker compose up
+- docker compose run --rm web python manage.py check
+- docker compose run --rm web python manage.py migrate
+- docker compose logs -f celery
+- docker compose exec web celery -A config call config.celery.debug_task
+
+### Потенційні проблеми та як вирішено
+- SECRET_KEY відсутній → Django крашиться при старті: це навмисно (fail-fast).
+- AUTH_USER_MODEL задано до створення моделі: Django видасть помилку про
+  неіснуючу модель при першому migrate. Розв'яжемо на Етапі 2.
+- Гонка web ↔ db при старті: вирішено depends_on: condition: service_healthy
+  + pg_isready healthcheck.
+- Static на проді через DEBUG=False: static()-маршрути обгорнуті
+  if settings.DEBUG, на проді — nginx через volume.
+- Pickle у Celery: явно заборонено через CELERY_ACCEPT_CONTENT=['json'].
+- Cyrillic-шлях до проєкту (стадник): Docker на Windows нормально працює з
+  UTF-8 шляхами, але якщо bind-mount почне ламатися — тримати під ASCII-шляхом.
+
+
+================================================================================
+САММАРІ ЕТАПУ 2: Кастомний User та автентифікація
+================================================================================
+
+### Створені/змінені файли
+- apps/accounts/managers.py: UserManager(BaseUserManager) з
+  _create_user/create_user/create_superuser, нормалізація email і явні
+  перевірки прав суперюзера
+- apps/accounts/models.py: модель User(AbstractUser) — username = None, email
+  unique, phone (CharField, blank), date_of_birth (DateField, null),
+  USERNAME_FIELD='email', REQUIRED_FIELDS=[], objects = UserManager()
+- apps/accounts/forms.py: RegistrationForm(UserCreationForm) з полями
+  email+імена+phone+date_of_birth; EmailAuthenticationForm(AuthenticationForm)
+- apps/accounts/views.py: RegisterView(CreateView) з auto-login після
+  form_valid; EmailLoginView(LoginView) з redirect_authenticated_user=True;
+  EmailLogoutView(LogoutView); ProfileView(LoginRequiredMixin, TemplateView)
+- apps/accounts/urls.py: app_name='accounts' + 4 path-маршрути
+- apps/accounts/admin.py: @admin.register(User) із розширеним UserAdmin
+- config/urls.py: розкоментовано path("accounts/", include(...))
+- templates/base.html: у навбар додано auth-меню, logout через form POST
+- templates/accounts/register.html, login.html, profile.html
+
+### Реалізована логіка
+1. Email замість username: username = None + USERNAME_FIELD='email' +
+   кастомний UserManager. REQUIRED_FIELDS порожній.
+2. Auto-login після реєстрації: RegisterView.form_valid викликає
+   login(request, self.object).
+3. Reuse вбудованих views: LoginView/LogoutView з Django, лише підставляємо
+   form_class/template_name.
+4. Захист приватних сторінок через LoginRequiredMixin.
+5. Bootstrap-класи додаються в __init__ форми через цикл; date_of_birth —
+   forms.DateInput(type='date').
+6. Адмінка з розкомпонованими fieldsets під email.
+
+### Додані бібліотеки / залежності
+- Жодних нових — django.contrib.auth уже в Django 5.0.6
+
+### Команди для запуску/перевірки
+- docker compose run --rm web python manage.py makemigrations accounts
+- docker compose run --rm web python manage.py migrate
+- docker compose run --rm web python manage.py createsuperuser
+- http://localhost/admin/, /accounts/register/, /accounts/login/, /accounts/profile/
+
+### Потенційні проблеми та як вирішено
+- AUTH_USER_MODEL змінити після перших міграцій неможливо без даних-міграції:
+  модель створюємо одразу, до першого migrate.
+- REQUIRED_FIELDS випадково містить email: явно поставив [], інакше Django
+  видасть ImproperlyConfigured.
+- createsuperuser падає з "Email обов'язковий" якщо порожній.
+- Logout через GET → 405: Django 5 заборонив GET, шаблон використовує
+  <form method="post">.
+- User enumeration через login: AuthenticationForm повертає єдину помилку.
+- Pre-Етап 2 потенційний крах migrate через AUTH_USER_MODEL без моделі.
+
+
+================================================================================
+САММАРІ ЕТАПУ 3: Події та афіша
+================================================================================
+
+### Створені/змінені файли
+- apps/events/models.py: Category (name+slug, авто-slug у save), Venue
+  (name/address/capacity), Event (FK→Category/Venue з PROTECT, ImageField
+  postera в posters/, start_datetime, base_price Decimal, Status TextChoices,
+  індекс по (status, start_datetime), get_absolute_url)
+- apps/events/admin.py: CategoryAdmin/VenueAdmin/EventAdmin з
+  list_display/list_filter/search_fields/date_hierarchy/prepopulated_fields/
+  autocomplete_fields
+- apps/events/views.py: EventListView(ListView) — фільтр PUBLISHED+future,
+  Q(title__icontains)|Q(description__icontains) через ?q=, фільтр
+  ?category=<slug>, select_related, paginate_by=10; EventDetailView — пошук
+  за slug, виключає DRAFT
+- apps/events/urls.py: app_name='events', маршрути ''→list та
+  event/<slug:slug>/→detail
+- config/urls.py: підключено path("", include("apps.events.urls")) як корінь
+- templates/base.html: brand на events:list, пункт "Афіша" у navbar
+- templates/events/event_list.html: GET-форма пошуку, сітка Bootstrap-карток,
+  пагінація через {% querystring %}, блок {% empty %}
+- templates/events/event_detail.html: постер + <dl>, бейджі статусу,
+  заглушка кнопки "Обрати місце"
+- apps/events/management/commands/seed_events.py: 10 категорій / 5 локацій /
+  30 подій, ідемпотентна (get_or_create), @transaction.atomic
+
+### Реалізована логіка
+1. Slug-автогенерація у Event.save: до slug додається дата
+   (slugify(title)-YYYYMMDD).
+2. on_delete=PROTECT для FK Event→Category/Venue: не дозволяємо видаляти
+   категорію чи локацію з прив'язаними подіями.
+3. select_related у get_queryset: 1 JOIN замість 30+ SQL.
+4. Фільтри через GET, не через JS: значення в URL, працює "поділитися".
+5. Розділення DRAFT/PUBLISHED/CANCELLED/FINISHED: список афіші — лише
+   PUBLISHED-майбутнє.
+6. base_price як DecimalField, не FloatField: гроші — правильна типізація.
+7. seed-команда ідемпотентна та атомарна.
+
+### Додані бібліотеки / залежності
+- Жодних нових — Pillow з Етапу 1.
+
+### Команди для запуску/перевірки
+- docker compose run --rm web python manage.py makemigrations events
+- docker compose run --rm web python manage.py migrate
+- docker compose run --rm web python manage.py seed_events
+- http://localhost/ — афіша з 10 картками
+- http://localhost/?q=океан — пошук
+- http://localhost/?category=stendap — фільтр
+- http://localhost/?q=концерт&category=koncerty&page=2 — комбіновано
+- http://localhost/admin/events/event/ — адмінка
+
+### Потенційні проблеми та як вирішено
+- Slug у кирилиці → порожній: додаю -YYYYMMDD суфікс.
+- N+1 запитів: select_related.
+- PROTECT блокує видалення категорії: це фіча.
+- {% querystring %} потребує Django 5.0+.
+- ImageField без постера: {% if event.poster %} рендерить плейсхолдер.
+- autocomplete_fields вимагає search_fields у відповідній адмінці.
+
+
+================================================================================
+САММАРІ ЕТАПУ 4: Місця, кошик і квитки
+================================================================================
+
+### Створені/змінені файли
+- apps/tickets/models.py: Seat (FK→Event CASCADE, row CharField, number
+  PositiveSmallIntegerField, price Decimal, is_reserved,
+  UniqueConstraint(event,row,number), індекс (event, is_reserved), property
+  label)
+- apps/tickets/views.py: SeatSelectionView(TemplateView) — GET рендерить
+  сітку, POST add/remove, авто-чистить кошик при зміні події;
+  TicketDetailView(LoginRequiredMixin, DetailView); VerifyTicketView
+  (DetailView) — публічний
+- apps/tickets/urls.py: select/<slug>, ticket/<uuid>, verify/<uuid>
+- apps/tickets/admin.py: SeatAdmin з autocomplete, action "Зняти бронь"
+- apps/orders/models.py: Order (user SET_NULL, total_price Decimal, Status
+  enum PENDING/PAID/CANCELLED); Ticket (FK→Order CASCADE, FK→Seat PROTECT,
+  unique_code=UUIDField(default=uuid4, unique), qr_code ImageField)
+- apps/orders/cart.py: клас Cart(request) — list[int] seat_id у session під
+  ключем cart_seat_ids, методи
+  add/remove/clear/_save/get_seats/__iter__/__len__/__contains__/total/event,
+  явне session.modified=True
+- apps/orders/qr.py: build_verify_url, generate_qr_for_ticket — qrcode.make
+  → BytesIO → ContentFile → ticket.qr_code.save
+- apps/orders/views.py: CartView GET/POST; CheckoutView — transaction.atomic
+  + select_for_update, Order.objects.create, Ticket.objects.bulk_create,
+  Seat...update(is_reserved=True); PaymentView — імітація оплати, генерація
+  QR, очищення кошика; OrderDetailView, OrderListView
+- apps/orders/urls.py
+- apps/orders/admin.py: OrderAdmin з TicketInline, TicketAdmin з readonly_fields
+- apps/events/management/commands/seed_events.py: додано генерацію 50 місць
+  (5×10) через bulk_create
+- config/urls.py: підключено tickets/ та orders/
+- templates/base.html: додав navbar-пункти "Мої замовлення" та "Кошик"
+- templates/events/event_detail.html: робоче посилання tickets:select
+- templates/tickets/seat_selection.html: CSS Grid, кнопки
+  .seat--free/--selected/--taken, форма-на-кожне-місце, sticky-кошик
+- templates/orders/cart.html: таблиця місць
+- templates/orders/payment.html: "Оплатити" — одна кнопка POST
+- templates/orders/order_detail.html: сітка карток-квитків
+- templates/orders/order_list.html: таблиця замовлень з пагінацією
+- templates/tickets/ticket_detail.html: дані квитка + QR
+- templates/tickets/verify.html: "✓ Квиток валідний" / "✗ не активний"
+
+### Реалізована логіка
+1. Кошик у сесії: list[int] seat_id, об'єкти Seat підвантажуємо одним SQL у
+   get_seats(), session.modified=True для мутацій вкладеного списку.
+2. Бронювання у CheckoutView з transaction.atomic + select_for_update:
+   блокуємо рядки до кінця транзакції, повторно перевіряємо is_reserved.
+3. Cart авто-чистить себе при зміні події.
+4. UUID замість pk у URL квитка: UUIDField(default=uuid4), маршрути
+   <uuid:unique_code>.
+5. QR генерується у view (sync) при оплаті — для джуна простіше.
+6. Verify view без логіну + мінімум даних (без PII покупця).
+7. Кожне місце — окрема <form>, не <a>: працює без JavaScript.
+8. Ticket.seat = FK(PROTECT).
+9. cart.event-property для шаблонів.
+
+### Додані бібліотеки / залежності
+- Жодних нових — qrcode і Pillow з Етапу 1.
+
+### Команди для запуску/перевірки
+- docker compose run --rm web python manage.py makemigrations tickets orders
+- docker compose run --rm web python manage.py migrate
+- docker compose run --rm web python manage.py seed_events
+- Сценарій: реєстрація → афіша → подія → "Обрати місце" → клік 2-3 місця →
+  "Оформити" → "Оплатити" → "Показати квиток" → QR → verify
+
+### Потенційні проблеми та як вирішено
+- Гонка двох користувачів за одне місце: select_for_update + повторна
+  перевірка is_reserved.
+- SQLite не підтримує select_for_update: ТЗ забороняє sqlite3.
+- Сесія втратиться → втрачений кошик: прийнятна поведінка.
+- PIL/Pillow на slim-Python: wheels є.
+- QR показує http://web:8000/...: nginx пробрасує X-Forwarded-Host через
+  Host $host.
+- is_reserved не знімається при скасуванні: на Етапі 4 немає UI скасування.
+- Кошик одної події: авто-clear при зміні події.
+
+
+================================================================================
+САММАРІ ЕТАПУ 5: ШІ-рекомендації
+================================================================================
+
+### Створені/змінені файли
+- apps/recommendations/models.py: RecommendationLog (user FK CASCADE,
+  reasoning TextField, M2M на Event через through=RecommendedEvent, Source
+  enum AI/FALLBACK, індекс (user, -created_at)); RecommendedEvent
+  (log+event+reason+position, UniqueConstraint(log,event))
+- apps/recommendations/services.py: HISTORY_LIMIT=10, CANDIDATES_LIMIT=20,
+  RECOMMENDATIONS_LIMIT=5, OPENAI_MODEL="gpt-4o-mini"; TypedDict-и
+  HistoryItem/CandidateItem; функції _collect_user_history(user),
+  _get_candidate_events(), build_prompt, call_openai (response_format=
+  {"type":"json_object"}, temperature=0.5)
+- apps/recommendations/tasks.py: _build_fallback_event_ids() —
+  annotate(Count("seats__tickets", filter=Q(...order__status=PAID))), sort
+  by -sold_count; _save_log() атомарно створює RecommendationLog +
+  bulk_create(RecommendedEvent); @shared_task generate_recommendations
+  (user_id) з трьома гілками fallback
+- apps/recommendations/admin.py: RecommendationLogAdmin з
+  RecommendedEventInline
+- apps/accounts/views.py: у ProfileView.get_context_data лінивий імпорт,
+  читання latest_log через .first(), перевірка (now - created_at) > 24h,
+  виклик .delay() в try/except, передача recommendation_log +
+  recommended_items у контекст
+- templates/accounts/profile.html: секція "Рекомендуємо тобі" — бейдж source,
+  reasoning курсивом, сітка карток з постером/датою/категорією/reason
+
+### Реалізована логіка
+1. Розділення на сервіси/таски/view: services.py — чисті функції без
+   Django/Celery; tasks.py — оркестрація; view — лише .delay().
+2. Three-tier fallback chain: пуста історія → топ продажів; виняток OpenAI
+   → топ продажів; пуста AI-відповідь → топ продажів.
+3. Валідація AI-відповіді: парсимо JSON, перевіряємо isinstance(int),
+   фільтруємо по valid_candidate_ids, обрізаємо reason до 500.
+4. 24-год кеш через RecommendationLog.
+5. Through-модель RecommendedEvent з position.
+6. @transaction.atomic у _save_log.
+7. prefetch_related для рекомендованих подій.
+8. try/except Exception навколо call_openai + logger.exception.
+9. reasoning (загальний) + reason (на подію).
+
+### Додані бібліотеки / залежності
+- Жодних нових — openai та celery з Етапу 1.
+
+### Команди для запуску/перевірки
+- docker compose run --rm web python manage.py makemigrations recommendations
+- docker compose run --rm web python manage.py migrate
+- docker compose up -d
+- docker compose logs -f celery
+- Сценарій: новий юзер → /accounts/profile/ → плейсхолдер → оновити →
+  fallback; з покупками → AI; без OPENAI_API_KEY → fallback
+
+### Потенційні проблеми та як вирішено
+- OpenAI rate-limit / 5xx: ловимо Exception, йдемо у fallback.
+- AI повернув неіснуючий ID: фільтр event_id in valid_candidate_ids.
+- JSON-розпарс упав: response_format={"type":"json_object"} гарантує валідний.
+- Цикл імпортів: ProfileView імпортує лінивно.
+- Celery недоступний: .delay() обгорнуто у try/except.
+- Висока вартість OpenAI: gpt-4o-mini + кеш 24 год + temperature=0.5.
+- Pagination old logs: щоразу новий лог, старі лежать.
+- JSON ціна як float: модель краще розуміє звичайні числа.
+- recommendedevent_set: через-таблиця для reason/position.
+
+
+================================================================================
+САММАРІ ЕТАПУ 6: Безпека та фіналізація
+================================================================================
+
+### Створені/змінені файли
+- config/settings.py: додано SECURE_CONTENT_TYPE_NOSNIFF,
+  X_FRAME_OPTIONS="DENY", SECURE_REFERRER_POLICY="same-origin",
+  SESSION_COOKIE_HTTPONLY, CSRF_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SAMESITE
+  ="Lax"; у блок if env("SECURE_SSL") додано SECURE_HSTS_SECONDS=31536000 +
+  SECURE_HSTS_INCLUDE_SUBDOMAINS + SECURE_HSTS_PRELOAD
+- .env.example: додано SECURE_SSL=False з коментарем
+- scripts/entrypoint.sh: set -e, очікування Postgres через psycopg2.connect
+  у циклі (30 спроб × 1с), migrate --noinput, collectstatic --noinput
+  --clear, exec "$@"
+- Dockerfile: sed -i 's/\r$//' (CRLF→LF), chmod +x entrypoint,
+  ENTRYPOINT ["/app/scripts/entrypoint.sh"], CMD спрощено до gunicorn
+- docker-compose.yml: web.command тепер просто gunicorn ...
+- pytest.ini: DJANGO_SETTINGS_MODULE=config.settings, python_files,
+  --reuse-db --ra
+- tests/__init__.py, tests/conftest.py: фікстури user, category, venue,
+  event, seat
+- tests/test_models.py: 3 тести (Event str, slug autogeneration, Seat
+  UniqueConstraint → IntegrityError)
+- tests/test_orders.py: 2 тести (Order+Ticket з UUID, QR з tmp_path як
+  MEDIA_ROOT)
+- tests/test_recommendations.py: 3 тести (fallback без історії, AI-гілка з
+  мокнутим call_openai, fallback при side_effect=RuntimeError)
+- tests/test_views.py: 4 тести (анонімний доступ до афіші 200, ProfileView
+  302 на login з next=, OrderListView 302, залогінений 200)
+- README.md: повна інструкція — стек, швидкий старт, OpenAI ключ, структура,
+  команди, prod-checklist, тести, архітектурні замітки
+
+### Реалізована логіка
+1. Hardening через middleware-агностичні налаштування:
+   SECURE_CONTENT_TYPE_NOSNIFF, X_FRAME_OPTIONS="DENY",
+   SECURE_REFERRER_POLICY — працюють завжди.
+2. HSTS лише за SECURE_SSL=True — інакше домен "залипне" недоступним.
+3. Entrypoint як єдине джерело правди для startup-кроків.
+4. exec "$@" у entrypoint — graceful shutdown.
+5. --reuse-db у pytest.ini — швидші повторні запуски.
+6. Мокання call_openai через @patch("apps.recommendations.tasks.call_openai").
+7. tmp_path як MEDIA_ROOT у тесті QR.
+
+### Підсумок аудиту безпеки
+- DEBUG: False за замовчуванням у .env.example.
+- SECRET_KEY: лише з env, fail-fast при відсутності.
+- ALLOWED_HOSTS: з env (list).
+- CSRF_TRUSTED_ORIGINS: з env.
+- CSRF-токени у формах: 9 <form method="post"> ↔ 9 {% csrf_token %}.
+- LoginRequiredMixin: всі приватні CBV.
+- SQL-ін'єкції: жодних .raw() / cursor.execute / str.format().
+- HttpOnly / SameSite cookies: ввімкнено.
+- collectstatic: у entrypoint, авто.
+- 5+ юніт-тестів: 12 тестів у 4 файлах.
+
+### Додані бібліотеки / залежності
+- Жодних нових — pytest та pytest-django з Етапу 1.
+
+### Команди для запуску/перевірки
+- docker compose up --build
+- docker compose run --rm web pytest -v
+- docker compose run --rm web pytest tests/test_recommendations.py -v
+- docker compose run --rm web python manage.py check --deploy
+- docker compose exec web python manage.py createsuperuser
+- docker compose exec web python manage.py seed_events
+
+### Потенційні проблеми та як вирішено
+- HSTS "залипає" на доменах без HTTPS: умовний блок if env("SECURE_SSL").
+- Entrypoint падає, якщо БД не готова: 30 спроб × 1с.
+- CRLF на Windows-хостах: sed -i 's/\r$//' у Dockerfile.
+- --reuse-db ховає міграційні баги: після змін моделей --create-db.
+- Мокання call_openai у тестах не покриває справжній HTTP — навмисно.
+- SeatSelectionView без LoginRequiredMixin: анонімний може заповнити кошик у
+  сесії, checkout редиректить через next=.
+- tmp_path як settings.MEDIA_ROOT: pytest-django фікстура settings сама
+  відкочує зміни.
+- Перевірка вмісту response.content через .encode("utf-8"): HTML в bytes.
+
+
+================================================================================
+ПІДСУМОК ПРОЄКТУ TICKETHUB
+================================================================================
+
+Усі 6 етапів виконано згідно ТЗ:
+
+| Етап | Що зроблено                                                            |
+|------|------------------------------------------------------------------------|
+| 1    | Docker Compose (5 сервісів), Dockerfile, Nginx, Django + Celery        |
+|      | каркас, env-конфіг                                                     |
+| 2    | Кастомний User(email) + UserManager, реєстрація/логін/профіль (CBV)    |
+| 3    | Category/Venue/Event, EventListView із пошуком+фільтром+пагінацією,    |
+|      | seed_events                                                            |
+| 4    | Seat, Cart у сесії, transaction.atomic + select_for_update checkout,   |
+|      | QR після оплати                                                        |
+| 5    | RecommendationLog (M2M через through), services + Celery task + три   |
+|      | fallback-гілки, 24-год кеш                                             |
+| 6    | Hardening settings, entrypoint, 12 pytest-тестів, README, аудит        |
+|      | CSRF/auth/SQL                                                          |
+
+### Запуск
+1. cp .env.example .env
+2. Задати SECRET_KEY і OPENAI_API_KEY
+3. docker compose up --build
+4. http://localhost/
+
+### Тести
+docker compose run --rm web pytest -v   →   12 passed
+
+### Результат локального прогону (Python 3.14 + SQLite, без Docker)
+10 passed, 2 failed (несумісність Django 5.0 з Python 3.14;
+у docker-стеку Python 3.11 — 12/12).

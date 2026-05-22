@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}Кошик — TicketHub{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Кошик</h1>
+
+{% if cart|length == 0 %}
+    <div class="alert alert-info">Кошик порожній. <a href="{% url 'events:list' %}">До афіші →</a></div>
+{% else %}
+    <div class="card">
+        <div class="card-body">
+            {% if cart.event %}
+                <p class="text-muted mb-3">
+                    Подія: <strong>{{ cart.event.title }}</strong>
+                    ({{ cart.event.start_datetime|date:"d.m.Y H:i" }})
+                </p>
+            {% endif %}
+
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>Місце</th>
+                        <th>Ціна</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for seat in cart %}
+                        <tr>
+                            <td>{{ seat.label }}</td>
+                            <td>{{ seat.price }} грн</td>
+                            <td class="text-end">
+                                <form method="post" class="d-inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="seat_id" value="{{ seat.pk }}">
+                                    <button type="submit" name="action" value="remove"
+                                            class="btn btn-link text-danger btn-sm">Видалити</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th>Усього</th>
+                        <th>{{ cart.total }} грн</th>
+                        <th></th>
+                    </tr>
+                </tfoot>
+            </table>
+
+            <div class="d-flex gap-2 mt-3">
+                <form method="post">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="clear" class="btn btn-outline-secondary">
+                        Очистити кошик
+                    </button>
+                </form>
+                <form method="post" action="{% url 'orders:checkout' %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-success">Оформити замовлення</button>
+                </form>
+            </div>
+        </div>
+    </div>
+{% endif %}
+{% endblock %}

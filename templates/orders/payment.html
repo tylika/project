@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Оплата замовлення #{{ order.pk }}{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Оплата замовлення</h1>
+
+<div class="card">
+    <div class="card-body">
+        <h2 class="h5">Замовлення #{{ order.pk }}</h2>
+        <p class="text-muted small">Статус: {{ order.get_status_display }}</p>
+
+        <ul class="list-unstyled mb-3">
+            {% for ticket in order.tickets.all %}
+                <li class="border-bottom py-2 d-flex justify-content-between">
+                    <span>{{ ticket.seat.event.title }} — {{ ticket.seat.label }}</span>
+                    <span>{{ ticket.seat.price }} грн</span>
+                </li>
+            {% endfor %}
+        </ul>
+
+        <p class="fw-bold fs-5">До сплати: {{ order.total_price }} грн</p>
+
+        {% if order.status == 'pending' %}
+            
+            <form method="post">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-success btn-lg">Оплатити</button>
+            </form>
+            <p class="text-muted small mt-2">
+                Це навчальна імітація. Жодних реальних коштів не списується.
+            </p>
+        {% else %}
+            <a href="{% url 'orders:detail' order.pk %}" class="btn btn-primary">До замовлення</a>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

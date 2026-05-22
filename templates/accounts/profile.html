@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}Профіль — TicketHub{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Мій профіль</h1>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <dl class="row mb-0">
+            <dt class="col-sm-3">Email</dt>
+            <dd class="col-sm-9">{{ user.email }}</dd>
+
+            <dt class="col-sm-3">Ім'я</dt>
+            <dd class="col-sm-9">{{ user.first_name|default:"—" }} {{ user.last_name }}</dd>
+
+            <dt class="col-sm-3">Телефон</dt>
+            <dd class="col-sm-9">{{ user.phone|default:"—" }}</dd>
+
+            <dt class="col-sm-3">Дата народження</dt>
+            <dd class="col-sm-9">{{ user.date_of_birth|default:"—" }}</dd>
+
+            <dt class="col-sm-3">Дата реєстрації</dt>
+            <dd class="col-sm-9">{{ user.date_joined|date:"d.m.Y H:i" }}</dd>
+        </dl>
+    </div>
+</div>
+
+
+<section class="mb-4">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h2 class="h4 mb-0">Рекомендуємо тобі</h2>
+        {% if recommendation_log %}
+            <span class="badge bg-{% if recommendation_log.source == 'ai' %}info{% else %}secondary{% endif %}">
+                {{ recommendation_log.get_source_display }}
+            </span>
+        {% endif %}
+    </div>
+
+    {% if recommendation_log and recommendation_log.reasoning %}
+        <p class="text-muted small fst-italic">{{ recommendation_log.reasoning }}</p>
+    {% endif %}
+
+    {% if recommended_items %}
+        <div class="row row-cols-1 row-cols-md-3 g-3">
+            {% for item in recommended_items %}
+                <div class="col">
+                    <div class="card h-100 shadow-sm">
+                        {% if item.event.poster %}
+                            <img src="{{ item.event.poster.url }}" class="card-img-top"
+                                 alt="{{ item.event.title }}"
+                                 style="height: 160px; object-fit: cover;">
+                        {% else %}
+                            <div class="bg-light text-center text-muted d-flex align-items-center justify-content-center"
+                                 style="height: 160px;">Без постера</div>
+                        {% endif %}
+
+                        <div class="card-body d-flex flex-column">
+                            <h3 class="h6">{{ item.event.title }}</h3>
+                            <p class="card-text text-muted small mb-2">
+                                {{ item.event.start_datetime|date:"d.m.Y H:i" }}
+                                · {{ item.event.venue.name }}
+                            </p>
+                            <span class="badge bg-secondary align-self-start mb-2">
+                                {{ item.event.category.name }}
+                            </span>
+
+                            {% if item.reason %}
+                                
+                                <p class="small fst-italic text-primary">"{{ item.reason }}"</p>
+                            {% endif %}
+
+                            <a href="{{ item.event.get_absolute_url }}"
+                               class="btn btn-outline-primary btn-sm mt-auto">Детальніше</a>
+                        </div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+        <p class="text-muted small mt-3">
+            Оновлено: {{ recommendation_log.created_at|date:"d.m.Y H:i" }}
+        </p>
+    {% else %}
+        <div class="alert alert-light border">
+            Рекомендації ще готуються. Зайди сюди через хвилину — ШІ підбере події під твою історію.
+            
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

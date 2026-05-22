@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}Мої замовлення — TicketHub{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Мої замовлення</h1>
+
+{% if orders %}
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Дата</th>
+                    <th>Квитків</th>
+                    <th>Сума</th>
+                    <th>Статус</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for order in orders %}
+                    <tr>
+                        <td>{{ order.pk }}</td>
+                        <td>{{ order.created_at|date:"d.m.Y H:i" }}</td>
+                        <td>{{ order.tickets.all|length }}</td>
+                        <td>{{ order.total_price }} грн</td>
+                        <td>
+                            <span class="badge bg-{% if order.status == 'paid' %}success{% elif order.status == 'pending' %}warning{% else %}danger{% endif %}">
+                                {{ order.get_status_display }}
+                            </span>
+                        </td>
+                        <td><a href="{% url 'orders:detail' order.pk %}" class="btn btn-sm btn-outline-primary">Відкрити</a></td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% else %}
+    <p class="text-muted">Замовлень ще немає. <a href="{% url 'events:list' %}">До афіші →</a></p>
+{% endif %}
+{% endblock %}

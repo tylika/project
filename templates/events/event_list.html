@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}Афіша — TicketHub{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Афіша подій</h1>
+
+
+<form method="get" class="row g-2 mb-4">
+    <div class="col-md-6">
+        <input type="search"
+               name="q"
+               value="{{ search_query }}"
+               placeholder="Назва або опис..."
+               class="form-control">
+    </div>
+    <div class="col-md-4">
+        <select name="category" class="form-select">
+            <option value="">Усі категорії</option>
+            {% for cat in categories %}
+                
+                <option value="{{ cat.slug }}" {% if cat.slug == selected_category %}selected{% endif %}>
+                    {{ cat.name }}
+                </option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="col-md-2">
+        <button type="submit" class="btn btn-primary w-100">Пошук</button>
+    </div>
+</form>
+
+
+<div class="row row-cols-1 row-cols-md-3 g-4">
+    {% for event in events %}
+        <div class="col">
+            <div class="card h-100 shadow-sm">
+                {% if event.poster %}
+                    <img src="{{ event.poster.url }}" class="card-img-top" alt="{{ event.title }}"
+                         style="height: 200px; object-fit: cover;">
+                {% else %}
+                    
+                    <div class="bg-light text-center text-muted d-flex align-items-center justify-content-center"
+                         style="height: 200px;">Без постера</div>
+                {% endif %}
+
+                <div class="card-body d-flex flex-column">
+                    <h5 class="card-title">{{ event.title }}</h5>
+                    <p class="card-text text-muted small mb-2">
+                        {{ event.start_datetime|date:"d.m.Y H:i" }} · {{ event.venue.name }}
+                    </p>
+                    <span class="badge bg-secondary align-self-start mb-2">{{ event.category.name }}</span>
+                    <p class="card-text mt-auto fw-bold">
+                        від {{ event.base_price }} грн
+                    </p>
+                    <a href="{{ event.get_absolute_url }}" class="btn btn-outline-primary btn-sm">
+                        Детальніше
+                    </a>
+                </div>
+            </div>
+        </div>
+    {% empty %}
+        <div class="col-12">
+            <div class="alert alert-warning">За вашим запитом нічого не знайдено.</div>
+        </div>
+    {% endfor %}
+</div>
+
+
+{% if is_paginated %}
+    <nav class="mt-4" aria-label="Сторінки афіші">
+        <ul class="pagination justify-content-center">
+            {% if page_obj.has_previous %}
+                
+                <li class="page-item">
+                    <a class="page-link" href="?{% querystring page=page_obj.previous_page_number %}">«</a>
+                </li>
+            {% endif %}
+
+            {% for num in paginator.page_range %}
+                <li class="page-item {% if num == page_obj.number %}active{% endif %}">
+                    <a class="page-link" href="?{% querystring page=num %}">{{ num }}</a>
+                </li>
+            {% endfor %}
+
+            {% if page_obj.has_next %}
+                <li class="page-item">
+                    <a class="page-link" href="?{% querystring page=page_obj.next_page_number %}">»</a>
+                </li>
+            {% endif %}
+        </ul>
+    </nav>
+{% endif %}
+{% endblock %}

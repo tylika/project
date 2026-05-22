@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}Квиток — {{ ticket.seat.event.title }}{% endblock %}
+
+{% block content %}
+<a href="{% url 'orders:detail' ticket.order.pk %}" class="text-muted small d-inline-block mb-3">
+    ← До замовлення
+</a>
+
+<div class="row g-4 justify-content-center">
+    <div class="col-md-7">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h1 class="h4">{{ ticket.seat.event.title }}</h1>
+                <p class="text-muted mb-3">
+                    {{ ticket.seat.event.start_datetime|date:"d.m.Y H:i" }} ·
+                    {{ ticket.seat.event.venue.name }}
+                </p>
+
+                <hr>
+
+                <dl class="row mb-0">
+                    <dt class="col-sm-4">Місце</dt>
+                    <dd class="col-sm-8">{{ ticket.seat.label }}</dd>
+
+                    <dt class="col-sm-4">Ціна</dt>
+                    <dd class="col-sm-8">{{ ticket.seat.price }} грн</dd>
+
+                    <dt class="col-sm-4">Код квитка</dt>
+                    
+                    <dd class="col-sm-8 small font-monospace">{{ ticket.unique_code }}</dd>
+                </dl>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4 text-center">
+        {% if ticket.qr_code %}
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <img src="{{ ticket.qr_code.url }}" alt="QR-код квитка" class="img-fluid">
+                    <p class="text-muted small mt-2 mb-0">Покажіть QR на вході</p>
+                </div>
+            </div>
+        {% else %}
+            <div class="alert alert-warning small">QR-код ще не згенеровано.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

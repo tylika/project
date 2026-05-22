@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Замовлення #{{ order.pk }} — TicketHub{% endblock %}
+
+{% block content %}
+<a href="{% url 'orders:list' %}" class="text-muted small d-inline-block mb-3">← До списку замовлень</a>
+
+<h1 class="h3 mb-2">Замовлення #{{ order.pk }}</h1>
+<p class="text-muted">
+    {{ order.created_at|date:"d.m.Y H:i" }} ·
+    <span class="badge bg-{% if order.status == 'paid' %}success{% elif order.status == 'pending' %}warning{% else %}danger{% endif %}">
+        {{ order.get_status_display }}
+    </span>
+</p>
+
+<div class="row row-cols-1 row-cols-md-2 g-3 mt-2">
+    {% for ticket in order.tickets.all %}
+        <div class="col">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h2 class="h6">{{ ticket.seat.event.title }}</h2>
+                    <p class="text-muted small mb-2">
+                        {{ ticket.seat.event.start_datetime|date:"d.m.Y H:i" }} ·
+                        {{ ticket.seat.event.venue.name }}
+                    </p>
+                    <p class="mb-1">{{ ticket.seat.label }}</p>
+                    <p class="text-muted small mb-3">{{ ticket.seat.price }} грн</p>
+
+                    {% if order.status == 'paid' %}
+                        <a href="{% url 'tickets:detail' ticket.unique_code %}"
+                           class="btn btn-outline-primary btn-sm">Показати квиток</a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    {% endfor %}
+</div>
+
+<p class="mt-4 fw-bold fs-5">Усього: {{ order.total_price }} грн</p>
+
+{% if order.status == 'pending' %}
+    <a href="{% url 'orders:payment' order.pk %}" class="btn btn-success">Перейти до оплати</a>
+{% endif %}
+{% endblock %}

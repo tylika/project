@@ -1,0 +1,24 @@
+# Виключаємо все, що не потрібно у образі — менше образ, швидший білд
+.git
+.gitignore
+.env
+.venv
+venv
+
+__pycache__
+*.pyc
+*.pyo
+
+.idea
+.vscode
+
+.pytest_cache
+.coverage
+htmlcov
+
+# Медіа з локальної розробки не тягнемо у прод-образ
+media/
+staticfiles/
+
+README.md
+docker-compose.yml
